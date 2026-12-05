@@ -45,6 +45,15 @@ NIST = {
 }
 
 
+@pytest.mark.parametrize("Z", [5, 21, 24, 26, 57, 63, 92])
+@pytest.mark.parametrize("rel", [False, True])
+def test_scf_robust(Z, rel):
+    """Atoms whose open p/d/f shell is unbound in the bare Thomas-Fermi start (B, Sc, La)
+    or that DIIS pushed into an unbound potential (Cr, Fe, Eu, U) in v0.1."""
+    a = solve_atom(Z, relativistic=rel, grid=RadialGrid(n=2401))
+    assert a.converged
+
+
 @pytest.mark.parametrize("key", list(NIST))
 def test_nist(key):
     Z, rel = key

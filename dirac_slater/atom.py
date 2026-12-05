@@ -4,7 +4,9 @@ import re
 import numpy as np
 
 from .grid import RadialGrid
-from .radial import solve_orbital, l_of_kappa
+import warnings
+
+from .radial import solve_orbital, EigenError
 from . import xc as xcmod
 
 C_LIGHT = 137.0359895  # 1/alpha (CODATA 1986), as used by the NIST atomic reference data
@@ -155,19 +157,36 @@ def solve_atom(Z, config=None, relativistic=True, alpha=2.0 / 3.0, correlation=T
     nelec = sum(o.occ for o in orbs)
     cx = c if (relativistic and relativistic_xc) else None
 
-    V_in = thomas_fermi_potential(Z, r)
+    # Thomas-Fermi start with a Coulomb tail -(Z-N+1)/r, so that every occupied shell is
+    # bound in the first iteration (bare TF binds no outer p/d/f shell for e.g. B, Sc, La).
+    V_in = np.minimum(thomas_fermi_potential(Z, r), -max(Z - nelec + 1.0, 1.0) / r)
     hist_x, hist_r = [], []
     e_old = 0.0
     energies = {}
     converged = False
+    last_good = None  # (V_in, residual) of the last iteration whose orbitals all solved
 
     for it in range(1, max_iter + 1):
         u = np.zeros_like(r)
-        for o in orbs:
-            o.eps, o.P, o.Q = solve_orbital(grid, V_in, Z, o.n, o.l, o.kappa, c=c,
-                                            relativistic=relativistic,
-                                            eps_guess=o.eps if it > 1 else None)
-            u += o.occ * (o.P**2 + (o.Q**2 if relativistic else 0.0))
+        try:
+            for o in orbs:
+                o.eps, o.P, o.Q = solve_orbital(grid, V_in, Z, o.n, o.l, o.kappa, c=c,
+                                                relativistic=relativistic,
+                                                eps_guess=o.eps if it > 1 else None)
+                u += o.occ * (o.P**2 + (o.Q**2 if relativistic else 0.0))
+        except EigenError:
+            # DIIS extrapolated into a potential where a shell is unbound: drop the history
+            # and take a short linear step from the last good potential instead.
+            if last_good is None or last_good[2] < 1e-3:
+                raise
+            V_good, res_good, step = last_good
+            step *= 0.5
+            last_good = (V_good, res_good, step)
+            hist_x, hist_r = [], []
+            V_in = V_good + step * res_good / r
+            if verbose:
+                print(f"it {it:3d}  unbound shell, retrying with linear step {step:.3g}")
+            continue
         rho = u / (4.0 * np.pi * r * r)
         VH = grid.hartree(u)
         exc, vxc = xcmod.lda(rho, alpha=alpha, correlation=correlation, c=cx)
@@ -192,6 +211,7 @@ def solve_atom(Z, config=None, relativistic=True, alpha=2.0 / 3.0, correlation=T
             converged = True
             break
         e_old = e_tot
+        last_good = (V_in, res, mix)
 
         # Pulay/DIIS mixing on r*V
         xin = r * V_in
@@ -217,4 +237,6 @@ def solve_atom(Z, config=None, relativistic=True, alpha=2.0 / 3.0, correlation=T
             xnew = xin + mix * res
         V_in = xnew / r
 
+    if not converged:
+        warnings.warn(f"Z={Z}: SCF not converged after {max_iter} iterations", RuntimeWarning)
     return AtomResult(Z, orbs, energies, grid, V_in, rho, it, converged)
