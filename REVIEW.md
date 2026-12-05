@@ -67,7 +67,7 @@ Agrees with the review, with priorities adjusted for what this check found:
 The rewrite followed this plan through "1e-X2C"; see [NOTES.md](NOTES.md) for what was built
 and the decisions taken. Against the quick-check criteria above:
 
-- the v0.1 tests were carried over and extended (88 tests);
+- the v0.1 tests were carried over and extended (89 tests);
 - all elements converge for every Hamiltonian and solver;
 - the convergence order is asserted in `test_richardson_pt`;
 - shooting and B-spline solvers agree for Schrödinger, Dirac and ZORA (full Pt SCF: 4e-9 Ha).

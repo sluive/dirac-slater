@@ -47,7 +47,7 @@ Scope is **atoms** (spherical); a molecular four-component code is out of scope.
 5. **Default MacDonald–Vosko correction only for `dirac`** (the NIST convention). For
    comparisons between Hamiltonians, pass `relativistic_xc=False` to all of them.
 
-## Validation (88 tests; 6 of them slow sweeps)
+## Validation (89 tests; 6 of them slow sweeps)
 - Exact one-electron energies: Dirac, ZORA (closed form 2c²E_D/(2c²+E_D)), scaled ZORA = Dirac,
   Schrödinger; both solvers.
 - NIST SRD 141 (He, Ne, Pt; LDA and RLDA) within its stated 1 µHa, both solvers.
@@ -70,6 +70,7 @@ Scope is **atoms** (spherical); a molecular four-component code is out of scope.
   the density is the untransformed two-component one. Spin–orbit splittings come out too
   large (Pt 5d: +17%). Correcting this is what amfX2C does.
 - The uniform-sphere nucleus has a kink at its radius; grid convergence is slower for it.
+- The Fermi nucleus is undefined for H and He (their radius is below the skin-thickness scale); a clear error says to use the Gaussian model.
 - Anions that LDA does not bind (e.g. Pt⁻) raise `EigenError` with an explanation.
 - The matrix solver uses dense algebra and ignores the band structure: Pt takes 2–7 s versus
   0.3 s for shooting.
