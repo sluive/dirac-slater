@@ -35,3 +35,18 @@ print("\nFinite nucleus (Gaussian - point), Dirac:")
 print(f"  Etot  {gauss.energies['Etot'] - point.energies['Etot']:+.4f} Ha")
 for lab in ("1s1/2", "2p1/2", "6s1/2", "5d5/2"):
     print(f"  {lab:6} {gauss.orbital(lab).eps - point.orbital(lab).eps:+.6f} Ha")
+
+# Atomic mean-field X2C: the picture-change correction is taken from neutral Pt and then
+# used unchanged for the ions, as amfX2C does for atoms in molecules.
+kw = dict(nucleus="gaussian", method="bspline")
+ref = {h: solve_atom(78, hamiltonian=h, **kw) for h in ("dirac", "amfx2c")}
+ref["x2c"] = solve_atom(78, hamiltonian="x2c", relativistic_xc=True, **kw)
+print("\nIonisation energies E(ion) - E(Pt) in Hartree, and errors relative to Dirac:")
+print(f"{'':8}{'Dirac':>12}{'amfX2C err':>14}{'X2C-1e err':>14}{'5d SO split: Dirac':>22}{'amfX2C':>10}{'X2C-1e':>10}")
+for name, config in (("Pt+", "[Xe] 4f14 5d9"), ("Pt2+", "[Xe] 4f14 5d8"), ("Pt4+", "[Xe] 4f14 5d6")):
+    ion = {h: solve_atom(78, config=config, hamiltonian=h, **kw) for h in ("dirac", "amfx2c")}
+    ion["x2c"] = solve_atom(78, config=config, hamiltonian="x2c", relativistic_xc=True, **kw)
+    ie = {h: ion[h].energies["Etot"] - ref[h].energies["Etot"] for h in ion}
+    so = {h: ion[h].orbital("5d5/2").eps - ion[h].orbital("5d3/2").eps for h in ion}
+    print(f"{name:8}{ie['dirac']:12.6f}{ie['amfx2c'] - ie['dirac']:+14.1e}{ie['x2c'] - ie['dirac']:+14.1e}"
+          f"{so['dirac']:22.6f}{so['amfx2c']:10.6f}{so['x2c']:10.6f}")

@@ -144,3 +144,43 @@ def test_dkh2_scf_pt():
     assert abs(k.orbital("6s1/2").eps - x.orbital("6s1/2").eps) < 2e-3
     assert abs(k.orbital("5d5/2").eps - x.orbital("5d5/2").eps) < 1e-3
     assert 5.0 < k.orbital("1s1/2").eps - x.orbital("1s1/2").eps < 10.0
+
+
+def _eps(result):
+    return np.array([o.eps for o in result.orbitals])
+
+
+def test_amfx2c_reproduces_reference():
+    """For its own reference state, amfX2C gives the four-component orbital energies and
+    total energy; one-electron X2C is off by up to 6 Ha (1s) and 9 mHa (valence)."""
+    kw = dict(nucleus="gaussian", method="bspline")
+    d, a = solve_atom(78, hamiltonian="dirac", **kw), solve_atom(78, hamiltonian="amfx2c", **kw)
+    assert a.converged
+    np.testing.assert_allclose(_eps(a), _eps(d), rtol=0, atol=1e-6)
+    assert a.energies["Etot"] == pytest.approx(d.energies["Etot"], abs=1e-7)
+
+
+def test_amfx2c_transfers_to_ions():
+    """The correction taken from neutral Pt, applied to Pt2+ and Pt4+: valence levels,
+    the 5d spin-orbit splitting and ionisation energies stay close to Dirac."""
+    kw = dict(nucleus="gaussian", method="bspline")
+    d0, a0 = solve_atom(78, hamiltonian="dirac", **kw), solve_atom(78, hamiltonian="amfx2c", **kw)
+    for config in ("[Xe] 4f14 5d8", "[Xe] 4f14 5d6"):
+        d = solve_atom(78, config=config, hamiltonian="dirac", **kw)
+        a = solve_atom(78, config=config, hamiltonian="amfx2c", **kw)
+        x = solve_atom(78, config=config, hamiltonian="x2c", relativistic_xc=True, **kw)
+        valence = [i for i, o in enumerate(d.orbitals) if o.n >= 5]
+        err_a, err_x = np.abs(_eps(a) - _eps(d)), np.abs(_eps(x) - _eps(d))
+        assert err_a[valence].max() < 2e-5 and err_a.max() < 1e-3
+        assert err_x[valence].max() > 5e-3 and err_x.max() > 5.0      # uncorrected X2C
+        ion_d = d.energies["Etot"] - d0.energies["Etot"]
+        ion_a = a.energies["Etot"] - a0.energies["Etot"]
+        assert ion_a == pytest.approx(ion_d, abs=2e-5)
+
+
+def test_amfx2c_own_reference():
+    """With the ion as its own reference, the ion is reproduced exactly as well."""
+    kw = dict(config="[Xe] 4f14 5d8", nucleus="gaussian", method="bspline")
+    d = solve_atom(78, hamiltonian="dirac", **kw)
+    a = solve_atom(78, hamiltonian="amfx2c", amf_config="[Xe] 4f14 5d8", **kw)
+    np.testing.assert_allclose(_eps(a), _eps(d), rtol=0, atol=1e-6)

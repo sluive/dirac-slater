@@ -14,6 +14,10 @@ the radial equations become generalised symmetric eigenvalue problems:
     ZORA          (T[2c^2/(2c^2 - V)] + V) c = eps S c       (T with a weight function)
     X2C           exact decoupling of the Dirac matrix for the bare nucleus; the electronic
                   potential is added untransformed (one-electron X2C).
+    amfX2C        X2C with an atomic mean-field picture-change correction: the converged
+                  four-component Kohn-Sham matrix of a reference state is decoupled exactly,
+                  and only the change of the electronic potential relative to that
+                  reference is added untransformed (see BSplineBackend.set_reference).
     DKH1, DKH2    Douglas-Kroll-Hess decoupling to first / second order in the nuclear
                   potential, evaluated in the eigenbasis of p^2 (Hess); the electronic
                   potential is added untransformed.
@@ -34,8 +38,8 @@ from .config import l_of_kappa
 from .linalg import eigh_graded
 from .shooting import EigenError, dirac_hydrogenic_energy, zora_hydrogenic_energy
 
-HAMILTONIANS = ("schroedinger", "dirac", "zora", "x2c", "dkh1", "dkh2")
-DECOUPLED = ("x2c", "dkh1", "dkh2")   # two-component Hamiltonians built once per symmetry
+HAMILTONIANS = ("schroedinger", "dirac", "zora", "x2c", "amfx2c", "dkh1", "dkh2")
+DECOUPLED = ("x2c", "amfx2c", "dkh1", "dkh2")   # two-component Hamiltonians built once per symmetry
 
 
 def lowest_states(H, M, sigma, nstates, chol=None):
@@ -141,6 +145,7 @@ class BSplineBackend:
         norm = 1.0 / np.sqrt(np.einsum("qi,q,qi->i", B, self.w, B))
         self._B, self._dB = B * norm, dB * norm
         self._blocks = {}    # per kappa (or l): basis and potential-independent matrices
+        self._v_ref4c = self._v_ref2c = None   # amfX2C reference potentials
 
     integrate = property(lambda self: self.mesh.integrate)
     hartree = property(lambda self: self.mesh.hartree)
@@ -191,6 +196,12 @@ class BSplineBackend:
             blk["cholS"] = cholesky(blk["S"], lower=True)
         if ham == "x2c":
             blk["h"] = self._x2c(blk, self.vnuc)
+        elif ham == "amfx2c":
+            if self._v_ref4c is None:
+                raise RuntimeError("amfx2c needs a reference: call set_reference first")
+            blk["hF"] = self._x2c(blk, self.vnuc + self._v_ref4c)
+            if self._v_ref2c is not None:
+                blk["h"] = blk["hF"] - self._mat(B, self._v_ref2c)
         elif ham in ("dkh1", "dkh2"):
             blk["h"] = self._dkh(blk, self.vnuc, order=int(ham[-1]))
             # DKH levels can lie below the Dirac ones, so take the shift from the
@@ -227,6 +238,41 @@ class BSplineBackend:
         h = Vm + T @ X + X.T @ T + X.T @ (W / (4.0 * c2) - T) @ X
         h = R.T @ h @ R
         return 0.5 * (h + h.T)
+
+    def set_reference(self, v_ref4c, orbitals, potential_of_density):
+        """Set up the atomic mean-field correction from a four-component reference.
+
+        v_ref4c: electronic potential of the converged 4c reference calculation (on this
+        mesh). orbitals: the reference orbitals (n, kappa, occ). potential_of_density:
+        function u(r) -> Hartree + xc potential. Returns the reference density rho~ (as u).
+
+        With F = X2C[V_nuc + v_ref4c] (the decoupled reference Kohn-Sham matrix, whose
+        spectrum is the four-component one) and rho~ the two-component density of its
+        occupied states, the Hamiltonian for any other density rho is
+
+            H[rho] = F + <pi| v[rho] - v[rho~] |pi>.
+
+        For the reference state itself H = F: the four-component orbital energies are
+        reproduced exactly. This equals h(1e-X2C) + v[rho] + Delta with the correction
+        Delta = F - h(1e-X2C) - v[rho~], the two-electron picture-change term of amfX2C
+        (Knecht, Repisky, Jensen, Saue, J. Chem. Phys. 157, 114106 (2022)).
+        """
+        self._blocks, self._v_ref4c, self._v_ref2c = {}, v_ref4c, None
+        u = np.zeros_like(self.r)
+        groups = {}
+        for o in orbitals:
+            groups.setdefault(o.kappa, []).append(o)
+        for kappa, orbs in groups.items():
+            blk, l = self._block(kappa), l_of_kappa(kappa)
+            nstates = max(o.n for o in orbs) - l
+            _, C = lowest_states(blk["hF"], blk["S"], blk["sigma"], nstates, blk["cholS"])
+            P = blk["B"] @ C
+            for o in orbs:
+                u += o.occ * P[:, o.n - l - 1] ** 2
+        self._v_ref2c = potential_of_density(u)
+        for blk in self._blocks.values():
+            blk["h"] = blk["hF"] - self._mat(blk["B"], self._v_ref2c)
+        return u
 
     def _dkh(self, blk, V, order):
         """Douglas-Kroll-Hess Hamiltonian of order 1 or 2 (in the pi basis, metric S).

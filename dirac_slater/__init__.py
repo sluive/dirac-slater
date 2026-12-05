@@ -4,6 +4,6 @@ from .nucleus import make_nucleus, PointNucleus, GaussianNucleus, FermiNucleus, 
 from .scf import solve_atom, AtomResult
 from .shooting import LogMesh, EigenError
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 __all__ = ["solve_atom", "AtomResult", "make_nucleus", "PointNucleus", "GaussianNucleus",
            "FermiNucleus", "UniformNucleus", "LogMesh", "EigenError", "C_LIGHT"]

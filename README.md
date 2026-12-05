@@ -8,6 +8,7 @@ exchange**, built to compare relativistic Hamiltonians on equal footing:
 | `dirac` | four-component Dirac equation |
 | `zora` | zeroth-order regular approximation, with scaled-ZORA eigenvalues |
 | `x2c` | exact two-component, decoupled for the bare nucleus (one-electron X2C) |
+| `amfx2c` | X2C with an atomic mean-field correction for the two-electron picture change |
 | `dkh2`, `dkh1` | Douglas–Kroll–Hess to second / first order in the nuclear potential |
 | `schroedinger` | nonrelativistic |
 
@@ -16,7 +17,7 @@ Two independent solvers are included and are tested against each other:
 - **`shooting`** — radial ODE integration on a logarithmic grid (Adams–Moulton 4,
   node counting). Fast, and the reference for everything else. Dirac, ZORA, Schrödinger.
 - **`bspline`** — B-spline basis with kinetic balance and dense matrices. Gives all states of
-  a symmetry at once and is the basis for the matrix-defined methods (X2C, DKH).
+  a symmetry at once and is the basis for the matrix-defined methods (X2C, amfX2C, DKH).
 
 Nuclear models: point, Gaussian, Fermi, uniform sphere (Visscher–Dyall parameters).
 Functional: Slater X-α exchange, optional VWN correlation, optional MacDonald–Vosko
@@ -34,6 +35,7 @@ solve_atom(78, nucleus="gaussian")                   # finite nucleus
 solve_atom(78, hamiltonian="zora")                   # ZORA + scaled ZORA
 solve_atom(78, hamiltonian="x2c", nucleus="gaussian")
 solve_atom(78, hamiltonian="dkh2", nucleus="gaussian")
+solve_atom(78, hamiltonian="amfx2c", nucleus="gaussian", config="[Xe] 4f14 5d8")  # Pt2+, correction from neutral Pt
 solve_atom(78, hamiltonian="schroedinger")
 solve_atom(78, method="bspline", nucleus="gaussian") # matrix solver instead of shooting
 solve_atom(78, config="[Xe] 4f14 5d8")               # ions, any configuration
@@ -70,6 +72,8 @@ python examples/platinum.py
 | Pt RLDA total energy, shooting (Richardson) vs B-spline | −18399.2158008 Ha both; they differ by 4 nHa |
 | X2C vs Dirac matrix, one electron, Gaussian nucleus | 3e-12 Ha |
 | DKH2, one-electron ion Z = 20 | −201.072540 Ha, equal to the published value as quoted from memory (see NOTES.md) |
+| amfX2C vs Dirac, Pt reference state | orbital energies to 1e-8 Ha, total energy to 1e-10 Ha |
+| amfX2C correction from neutral Pt, used for Pt²⁺ | valence levels to 2e-6 Ha (plain X2C: 9e-3), ionisation energy to 8e-7 Ha (plain X2C: 2e-4) |
 | All elements Z = 1–92 converge | every Hamiltonian and solver |
 
 Details and the remaining gaps are in [NOTES.md](NOTES.md).
@@ -80,7 +84,7 @@ Details and the remaining gaps are in [NOTES.md](NOTES.md).
 dirac_slater/
   scf.py        solve_atom, SCF driver (solver-independent), AtomResult
   shooting.py   log mesh, ODE kernel, Schroedinger/Dirac/ZORA shooting solver
-  bspline.py    spline mesh, matrices, Schroedinger/Dirac/ZORA/X2C/DKH matrix solver
+  bspline.py    spline mesh, matrices, Schroedinger/Dirac/ZORA/X2C/amfX2C/DKH matrix solver
   linalg.py     Jacobi eigensolver for strongly graded matrices
   nucleus.py    point, Gaussian, Fermi, uniform nuclei
   xc.py         Slater exchange, VWN, MacDonald-Vosko

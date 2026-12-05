@@ -10,8 +10,8 @@ from .constants import C_LIGHT
 from .nucleus import make_nucleus
 from .shooting import EigenError, ShootingBackend
 
-HAMILTONIANS = ("schroedinger", "dirac", "zora", "x2c", "dkh1", "dkh2")
-DECOUPLED = ("x2c", "dkh1", "dkh2")   # matrix-defined; need the B-spline solver
+HAMILTONIANS = ("schroedinger", "dirac", "zora", "x2c", "amfx2c", "dkh1", "dkh2")
+DECOUPLED = ("x2c", "amfx2c", "dkh1", "dkh2")   # matrix-defined; need the B-spline solver
 
 
 def thomas_fermi_screening(Z, r):
@@ -86,10 +86,11 @@ def _make_backend(method, nucleus, hamiltonian, c, mesh):
 def solve_atom(Z, config=None, hamiltonian="dirac", method=None, nucleus="point",
                alpha=2.0 / 3.0, correlation=True, relativistic_xc=None, latter=False,
                c=C_LIGHT, split="statistical", mesh=None, tol=1e-9, max_iter=200,
-               mix=0.3, diis=8, verbose=False):
+               mix=0.3, diis=8, verbose=False, amf_config=None):
     """Self-consistent Kohn-Sham calculation for a spherical atom or ion.
 
-    hamiltonian     : 'dirac' (4-component), 'zora', 'x2c' (one-electron X2C), 'dkh2' / 'dkh1'
+    hamiltonian     : 'dirac' (4-component), 'zora', 'x2c' (one-electron X2C), 'amfx2c' (X2C
+                      with atomic mean-field picture-change correction), 'dkh2' / 'dkh1'
                       (Douglas-Kroll-Hess, nuclear potential only) or 'schroedinger'.
     method          : 'shooting' (log-grid ODE solver) or 'bspline' (matrix solver).
                       Default: shooting; x2c and dkh need the matrix solver.
@@ -97,19 +98,49 @@ def solve_atom(Z, config=None, hamiltonian="dirac", method=None, nucleus="point"
     config          : e.g. '[Xe] 4f14 5d9 6s1' or {(n, l): occ}; default = neutral ground state.
     alpha           : Slater X-alpha parameter (2/3 = Dirac/LDA exchange).
     correlation     : add VWN correlation.
-    relativistic_xc : MacDonald-Vosko correction to exchange. Default: on for 'dirac' only
-                      (the NIST RLDA convention).
+    relativistic_xc : MacDonald-Vosko correction to exchange. Default: on for 'dirac' (the
+                      NIST RLDA convention) and for 'amfx2c', which reproduces it; off otherwise.
     latter          : Latter tail correction, V <= -(Z-N+1)/r.
     split           : 'statistical' or 'jj' occupation of the j = l -/+ 1/2 subshells.
     mesh            : a LogMesh (shooting) or SplineMesh (bspline) to override the default.
+    amf_config      : for 'amfx2c', the configuration of the four-component reference
+                      calculation that defines the correction. Default: the neutral atom.
     """
     if hamiltonian not in HAMILTONIANS:
         raise ValueError(f"hamiltonian must be one of {HAMILTONIANS}")
     if method is None:
         method = "bspline" if hamiltonian in DECOUPLED else "shooting"
     nuc = make_nucleus(Z, nucleus)
+    if relativistic_xc is None:
+        relativistic_xc = hamiltonian in ("dirac", "amfx2c")
+    cx = c if relativistic_xc else None
+
+    def electronic(u, be):
+        """Hartree potential, xc energy density and xc potential of the radial density u."""
+        rho = u / (4.0 * np.pi * be.r**2)
+        exc, vxc = xcmod.lda(rho, alpha=alpha, correlation=correlation, c=cx)
+        return be.hartree(u), exc, vxc
+
+    reference = None
+    if hamiltonian == "amfx2c":
+        if method != "bspline":
+            raise ValueError("amfx2c needs method='bspline'")
+        reference = solve_atom(Z, config=amf_config, hamiltonian="dirac", method="bspline",
+                               nucleus=nuc, alpha=alpha, correlation=correlation,
+                               relativistic_xc=relativistic_xc, c=c, split=split, mesh=mesh,
+                               tol=min(tol, 1e-10), max_iter=max_iter, mix=mix, diis=diis)
+        mesh = reference.backend.mesh
     backend = _make_backend(method, nuc, hamiltonian, c, mesh)
     r = backend.r
+    e_shift = 0.0
+    if reference is not None:
+        u_ref = backend.set_reference(reference.v_el, reference.orbitals,
+                                      lambda u: sum(electronic(u, backend)[::2]))
+        # Constant that makes the reference state reproduce its four-component total energy.
+        v_h, exc, vxc = electronic(u_ref, backend)
+        e_ref = (sum(o.occ * o.eps for o in reference.orbitals)
+                 + backend.integrate(u_ref * (exc - vxc - 0.5 * v_h)))
+        e_shift = reference.energies["Etot"] - e_ref
 
     if config is None:
         shells = ground_config(Z)
@@ -117,9 +148,6 @@ def solve_atom(Z, config=None, hamiltonian="dirac", method=None, nucleus="point"
         shells = parse_config(config) if isinstance(config, str) else dict(config)
     orbs = build_orbitals(shells, spin_orbit=hamiltonian != "schroedinger", split=split)
     nelec = sum(o.occ for o in orbs)
-    if relativistic_xc is None:
-        relativistic_xc = hamiltonian == "dirac"
-    cx = c if relativistic_xc else None
     tail = -max(Z - nelec + 1.0, 1.0) / r   # asymptotic potential seen by one electron
 
     # Thomas-Fermi start with a Coulomb tail, so that every occupied shell is bound in the
@@ -152,15 +180,14 @@ def solve_atom(Z, config=None, hamiltonian="dirac", method=None, nucleus="point"
 
         u = sum(o.occ * o.density for o in orbs)
         rho = u / (4.0 * np.pi * r * r)
-        v_h = backend.hartree(u)
-        exc, vxc = xcmod.lda(rho, alpha=alpha, correlation=correlation, c=cx)
+        v_h, exc, vxc = electronic(u, backend)
         v_out = v_h + vxc
         if latter:
             v_out = np.minimum(backend.vnuc + v_out, tail) - backend.vnuc
 
         integ = backend.integrate
         e_band = sum(o.occ * o.eps for o in orbs)
-        e_one = e_band - integ(u * v_in)            # kinetic + nuclear attraction
+        e_one = e_band - integ(u * v_in) + e_shift  # kinetic + nuclear attraction
         e_nuc = integ(u * backend.vnuc)
         e_h = 0.5 * integ(u * v_h)
         e_xc = integ(u * exc)

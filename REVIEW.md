@@ -74,4 +74,4 @@ and the decisions taken. Against the quick-check criteria above:
 
 Two points of the plan were changed: restricted instead of dual kinetic balance, and the
 numba kernel is now the same source as the pure-Python one and is tested against it.
-DKH1/DKH2 followed in v0.3. Not done yet: Dirac–Fock, libxc.
+DKH1/DKH2 followed in v0.3 and amfX2C in v0.4. Not done yet: Dirac–Fock, libxc.

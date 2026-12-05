@@ -15,7 +15,8 @@ Scope is **atoms** (spherical); a molecular four-component code is out of scope.
   (https://claude.ai/artifact/MFVXWVTAoH4KC1fgTndt5N). Found and fixed an SCF bug that made
   29 of 92 elements fail.
 - **v0.2** (tag `v0.2`): rewrite with Fable 5.2, following the review's plan.
-- **v0.3** (this version): DKH1 and DKH2 in the matrix solver.
+- **v0.3** (tag `v0.3`): DKH1 and DKH2 in the matrix solver.
+- **v0.4** (this version): atomic mean-field picture-change correction for X2C (`amfx2c`).
 
 ## What the code contains
 - `scf.py`: one SCF driver for every Hamiltonian and solver. Pulay/DIIS on r·V,
@@ -27,7 +28,7 @@ Scope is **atoms** (spherical); a molecular four-component code is out of scope.
   finite-nucleus series starts. One kernel source for numba and pure Python.
 - `bspline.py`: B-splines (order 10) on exponential knots, Gauss–Legendre quadrature,
   restricted kinetic balance for the small component. Schrödinger, Dirac (4c matrix), ZORA
-  one-electron X2C, and DKH1/DKH2. Bound states by shift-and-invert.
+  one-electron X2C, amfX2C, and DKH1/DKH2. Bound states by shift-and-invert.
 - `linalg.py`: one-sided Jacobi eigensolver for the p² eigenbasis that DKH needs.
 - `nucleus.py`: point, Gaussian, Fermi, uniform sphere; Visscher–Dyall sizes.
 - `xc.py`: unchanged from v0.1 (Slater X-α, VWN5, MacDonald–Vosko).
@@ -53,10 +54,21 @@ Scope is **atoms** (spherical); a molecular four-component code is out of scope.
    `linalg.py` implements it (numba-compiled when available).
 6. **DKH and X2C use the nuclear potential only** for the decoupling, as production codes do
    by default; the electronic potential is added untransformed.
-7. **Default MacDonald–Vosko correction only for `dirac`** (the NIST convention). For
+7. **amfX2C in an atom.** A four-component reference calculation (default: the neutral
+   atom) gives the electronic potential v_ref. Its Kohn–Sham matrix is decoupled exactly,
+   F = X2C[V_nuc + v_ref], and ρ̃ is the two-component density of F's occupied states. For any
+   other state the Hamiltonian is H[ρ] = F + ⟨π|v[ρ] − v[ρ̃]|π⟩. Written as
+   h(1e-X2C) + v[ρ] + Δ, the constant matrix Δ = F − h(1e-X2C) − v[ρ̃] is the two-electron
+   picture-change correction of amfX2C (Knecht, Repisky, Jensen, Saue 2022). For the
+   reference state H = F, so the four-component orbital energies come out exactly. A
+   constant is added to the total energy so that the reference state also reproduces its
+   four-component total energy. This is my formulation of the idea for a single atom in a
+   numerical basis; it was not checked line by line against the paper's equations, and the
+   extended variant (eamfX2C) is not implemented.
+8. **Default MacDonald–Vosko correction for `dirac` and `amfx2c`** (the NIST convention). For
    comparisons between Hamiltonians, pass `relativistic_xc=False` to all of them.
 
-## Validation (94 tests; 7 of them slow sweeps)
+## Validation (98 tests; 8 of them slow sweeps)
 - Exact one-electron energies: Dirac, ZORA (closed form 2c²E_D/(2c²+E_D)), scaled ZORA = Dirac,
   Schrödinger; both solvers.
 - NIST SRD 141 (He, Ne, Pt; LDA and RLDA) within its stated 1 µHa, both solvers.
@@ -68,6 +80,11 @@ Scope is **atoms** (spherical); a molecular four-component code is out of scope.
   the value published by Wolf, Reiher and Hess (J. Chem. Phys. 117, 9215 (2002)). That
   reference value is quoted from memory and was **not** re-checked against the paper. DKH1
   overbinds (−201.341496); DKH tends to Schrödinger for c → ∞.
+- amfX2C: for its reference state it reproduces the Dirac orbital energies (1e-8 Ha, limited
+  by SCF convergence) and total energy. With the correction from neutral Pt used for Pt⁺,
+  Pt²⁺ and Pt⁴⁺: valence levels within 1e-5 Ha of Dirac (one-electron X2C: 9e-3), core
+  levels within 4e-4 Ha (6 Ha), 5d spin–orbit splitting within 1e-5 Ha (1e-2), ionisation
+  energies within 7e-6 Ha (2e-4 to 8e-4).
 - Frozen v0.1 results for all 92 elements (`tests/data/v01_frozen.json`) are reproduced on
   the v0.1 mesh to 5e-11 Ha.
 - Finite nucleus, Pt, Gaussian − point: Etot +3.78 Ha, 1s +1.51 Ha, 6s +1.8e-4 Ha. The
@@ -79,9 +96,10 @@ Scope is **atoms** (spherical); a molecular four-component code is out of scope.
 - Point nucleus in the matrix solver: p₁/₂ levels converge slowly with the first knot
   (error ~2e-9 Ha for H-like Pt at 1e-10 bohr). Finite nuclei have no such issue and are the
   intended use of the matrix solver.
-- X2C is one-electron X2C: the electronic potential is not picture-change transformed, and
-  the density is the untransformed two-component one. Spin–orbit splittings come out too
-  large (Pt 5d: +17%). Correcting this is what amfX2C does.
+- `x2c` is one-electron X2C: the electronic potential is not picture-change transformed, so
+  spin–orbit splittings come out too large (Pt 5d: +17%). `amfx2c` corrects this. In both,
+  the density is the untransformed two-component one, so properties that probe the nucleus
+  (contact densities, ⟨r⁻³⟩) still carry a picture-change error.
 - The uniform-sphere nucleus has a kink at its radius; grid convergence is slower for it.
 - The Fermi nucleus is undefined for H and He (their radius is below the skin-thickness scale); a clear error says to use the Gaussian model.
 - Anions that LDA does not bind (e.g. Pt⁻) raise `EigenError` with an explanation.
@@ -95,6 +113,7 @@ Scope is **atoms** (spherical); a molecular four-component code is out of scope.
 1. ✅ Atomic Dirac–Slater solver, validated (v0.1)
 2. ✅ Finite nucleus; ZORA and scaled ZORA; matrix solver; one-electron X2C (v0.2)
 3. ✅ DKH1/DKH2 in the matrix solver (v0.3). Open: model-potential ZORA
-4. Two-electron picture-change correction for X2C (atomic mean field), then export of
-   atomic quantities for amfX2C-type schemes
+4. ✅ Two-electron picture-change correction for X2C (v0.4). Open: picture-change corrected
+   densities and properties; export of the correction for use in a molecular code (needs a
+   projection onto its Gaussian basis)
 5. libxc (GGA); Dirac–Fock exchange, to use Visscher–Dyall and GRASP numbers as direct tests
