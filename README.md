@@ -1,5 +1,7 @@
 # dirac-slater
 
+[![tests](https://github.com/sluive/dirac-slater/actions/workflows/tests.yml/badge.svg)](https://github.com/sluive/dirac-slater/actions/workflows/tests.yml)
+
 A small, self-contained Kohn–Sham code for spherical atoms and ions with **Slater (Dirac)
 exchange**, built to compare relativistic Hamiltonians on equal footing:
 
@@ -91,3 +93,7 @@ dirac_slater/
   config.py     configurations and orbital bookkeeping
 tests/          exact results, NIST, cross-checks, frozen v0.1 data
 ```
+
+## Licence
+
+GNU General Public License v3.0 or later; see [LICENSE](LICENSE).
