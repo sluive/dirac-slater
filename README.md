@@ -73,7 +73,7 @@ python examples/platinum.py
 | X2C vs Dirac matrix, one electron, Gaussian nucleus | 3e-12 Ha |
 | DKH2, one-electron ion Z = 20 | −201.072540 Ha, equal to the published value as quoted from memory (see NOTES.md) |
 | amfX2C vs Dirac, Pt reference state | orbital energies to 1e-8 Ha, total energy to 1e-10 Ha |
-| amfX2C correction from neutral Pt, used for Pt²⁺ | valence levels to 2e-6 Ha (plain X2C: 9e-3), ionisation energy to 8e-7 Ha (plain X2C: 2e-4) |
+| amfX2C correction from neutral Pt, used for Pt²⁺ | valence levels to about 2e-6 Ha (plain X2C: 9e-3), ionisation energy to 8e-7 Ha (plain X2C: 2e-4) |
 | All elements Z = 1–92 converge | every Hamiltonian and solver |
 
 Details and the remaining gaps are in [NOTES.md](NOTES.md).

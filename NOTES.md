@@ -83,7 +83,7 @@ Scope is **atoms** (spherical); a molecular four-component code is out of scope.
 - amfX2C: for its reference state it reproduces the Dirac orbital energies (1e-8 Ha, limited
   by SCF convergence) and total energy. With the correction from neutral Pt used for Pt⁺,
   Pt²⁺ and Pt⁴⁺: valence levels within 1e-5 Ha of Dirac (one-electron X2C: 9e-3), core
-  levels within 4e-4 Ha (6 Ha), 5d spin–orbit splitting within 1e-5 Ha (1e-2), ionisation
+  levels within 4e-4 Ha (6 Ha), 5d spin–orbit splitting within 2e-5 Ha (1e-2), ionisation
   energies within 7e-6 Ha (2e-4 to 8e-4).
 - Frozen v0.1 results for all 92 elements (`tests/data/v01_frozen.json`) are reproduced on
   the v0.1 mesh to 5e-11 Ha.
