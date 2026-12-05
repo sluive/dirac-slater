@@ -14,9 +14,10 @@ Scope is **atoms** (spherical); a molecular four-component code is out of scope.
 - **Review** ([REVIEW.md](REVIEW.md)): code check plus verification of a research review
   (https://claude.ai/artifact/MFVXWVTAoH4KC1fgTndt5N). Found and fixed an SCF bug that made
   29 of 92 elements fail.
-- **v0.2** (this version): rewrite with Fable 5.2, following the review's plan.
+- **v0.2** (tag `v0.2`): rewrite with Fable 5.2, following the review's plan.
+- **v0.3** (this version): DKH1 and DKH2 in the matrix solver.
 
-## What v0.2 contains
+## What the code contains
 - `scf.py`: one SCF driver for every Hamiltonian and solver. Pulay/DIIS on r·V,
   Thomas–Fermi start with Coulomb tail, fallback to a damped linear step when a mixing step
   unbinds a shell.
@@ -26,7 +27,8 @@ Scope is **atoms** (spherical); a molecular four-component code is out of scope.
   finite-nucleus series starts. One kernel source for numba and pure Python.
 - `bspline.py`: B-splines (order 10) on exponential knots, Gauss–Legendre quadrature,
   restricted kinetic balance for the small component. Schrödinger, Dirac (4c matrix), ZORA
-  and one-electron X2C. Bound states by shift-and-invert.
+  one-electron X2C, and DKH1/DKH2. Bound states by shift-and-invert.
+- `linalg.py`: one-sided Jacobi eigensolver for the p² eigenbasis that DKH needs.
 - `nucleus.py`: point, Gaussian, Fermi, uniform sphere; Visscher–Dyall sizes.
 - `xc.py`: unchanged from v0.1 (Slater X-α, VWN5, MacDonald–Vosko).
 
@@ -44,10 +46,17 @@ Scope is **atoms** (spherical); a molecular four-component code is out of scope.
    the mesh (a fixed error of order Z⁴/c², the size of the Darwin term).
 4. **SCF stopping rule tightened** to |r·ΔV| < tol·√Z (was 10× looser), since eigenvalues
    were only converged to ~1e-7 Ha.
-5. **Default MacDonald–Vosko correction only for `dirac`** (the NIST convention). For
+5. **DKH needs a Jacobi eigensolver.** DKH is evaluated in the eigenbasis of p² = 2T. The
+   eigenvalues of T span 25 orders of magnitude (1e-3 to 1e22 Ha); LAPACK returned
+   *negative* values for the small ones. One-sided Jacobi on the Cholesky factors gives every
+   eigenvalue to its own relative accuracy. SciPy does not expose LAPACK's `dgesvj`, so
+   `linalg.py` implements it (numba-compiled when available).
+6. **DKH and X2C use the nuclear potential only** for the decoupling, as production codes do
+   by default; the electronic potential is added untransformed.
+7. **Default MacDonald–Vosko correction only for `dirac`** (the NIST convention). For
    comparisons between Hamiltonians, pass `relativistic_xc=False` to all of them.
 
-## Validation (89 tests; 6 of them slow sweeps)
+## Validation (94 tests; 7 of them slow sweeps)
 - Exact one-electron energies: Dirac, ZORA (closed form 2c²E_D/(2c²+E_D)), scaled ZORA = Dirac,
   Schrödinger; both solvers.
 - NIST SRD 141 (He, Ne, Pt; LDA and RLDA) within its stated 1 µHa, both solvers.
@@ -55,6 +64,10 @@ Scope is **atoms** (spherical); a molecular four-component code is out of scope.
 - Shooting vs B-spline: H-like Pt with Gaussian nucleus to 2e-8 Ha; full Pt SCF total energies
   to < 1e-7 Ha (observed: 4e-9).
 - X2C reproduces the 4c matrix spectrum for one electron (3e-12 Ha, Gaussian nucleus).
+- DKH2 for the one-electron ion Z = 20 gives −201.072540 Ha (Dirac: −201.076523), equal to
+  the value published by Wolf, Reiher and Hess (J. Chem. Phys. 117, 9215 (2002)). That
+  reference value is quoted from memory and was **not** re-checked against the paper. DKH1
+  overbinds (−201.341496); DKH tends to Schrödinger for c → ∞.
 - Frozen v0.1 results for all 92 elements (`tests/data/v01_frozen.json`) are reproduced on
   the v0.1 mesh to 5e-11 Ha.
 - Finite nucleus, Pt, Gaussian − point: Etot +3.78 Ha, 1s +1.51 Ha, 6s +1.8e-4 Ha. The
@@ -74,12 +87,14 @@ Scope is **atoms** (spherical); a molecular four-component code is out of scope.
 - Anions that LDA does not bind (e.g. Pt⁻) raise `EigenError` with an explanation.
 - The matrix solver uses dense algebra and ignores the band structure: Pt takes 2–7 s versus
   0.3 s for shooting.
+- DKH2 is accurate for valence levels (Pt 6s: 0.0006 Ha from X2C) but not for the deep core
+  (Pt 1s: 7.5 Ha from X2C); higher DKH orders would close that gap.
 - Only LDA. No libxc yet.
 
 ## Roadmap
 1. ✅ Atomic Dirac–Slater solver, validated (v0.1)
 2. ✅ Finite nucleus; ZORA and scaled ZORA; matrix solver; one-electron X2C (v0.2)
-3. DKH2 in the matrix solver; model-potential ZORA
+3. ✅ DKH1/DKH2 in the matrix solver (v0.3). Open: model-potential ZORA
 4. Two-electron picture-change correction for X2C (atomic mean field), then export of
    atomic quantities for amfX2C-type schemes
 5. libxc (GGA); Dirac–Fock exchange, to use Visscher–Dyall and GRASP numbers as direct tests

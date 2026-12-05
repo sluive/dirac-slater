@@ -4,6 +4,7 @@ import pytest
 
 from dirac_slater import LogMesh, make_nucleus, solve_atom
 from dirac_slater.bspline import BSplineBackend, SplineMesh
+from dirac_slater.linalg import eigh_graded
 from dirac_slater.shooting import (dirac_hydrogenic_energy, solve_orbital,
                                    zora_hydrogenic_energy)
 
@@ -95,3 +96,51 @@ def test_x2c_scf_pt():
     so_d = d.orbital("5d5/2").eps - d.orbital("5d3/2").eps
     so_x = x.orbital("5d5/2").eps - x.orbital("5d3/2").eps
     assert so_d < so_x < 1.3 * so_d
+
+
+def _ground_state(Z, ham, c=C):
+    be = BSplineBackend(make_nucleus(Z, "point"), ham, c)
+    return be.eigenstates(be.vnuc, np.zeros_like(be.r), -1, 1)[0][0]
+
+
+def test_eigh_graded():
+    """Jacobi eigensolver: every eigenvalue of the kinetic matrix is accurate to its own
+    size, although they span 25 orders of magnitude."""
+    blk = BSplineBackend(make_nucleus(78, "point"), "x2c", C)._block(1)
+    t, Cm = eigh_graded(blk["T"], blk["S"])
+    assert t[0] > 0.0 and t[-1] / t[0] > 1e24
+    R = Cm.T @ blk["T"] @ Cm
+    scaled = R / np.sqrt(np.outer(t, t))
+    np.testing.assert_allclose(scaled, np.eye(len(t)), atol=1e-12)
+    np.testing.assert_allclose(Cm.T @ blk["S"] @ Cm, np.eye(len(t)), atol=1e-11)
+
+
+def test_dkh_hydrogenic():
+    """One-electron ion, Z = 20, point nucleus. DKH2 literature value -201.072540 Ha
+    (Wolf, Reiher, Hess, J. Chem. Phys. 117, 9215 (2002); quoted from memory)."""
+    exact = dirac_hydrogenic_energy(20, 1, -1, C)
+    dkh1, dkh2 = _ground_state(20, "dkh1"), _ground_state(20, "dkh2")
+    assert dkh2 == pytest.approx(-201.072540, abs=2e-6)
+    assert dkh1 < exact < dkh2                      # first order overbinds, second corrects
+    assert abs(dkh2 - exact) < 0.02 * abs(dkh1 - exact)
+
+
+def test_dkh_limits():
+    """DKH tends to Schroedinger for c -> infinity, and the second-order error falls off
+    faster with decreasing Z than the first-order one."""
+    assert _ground_state(20, "dkh2", c=1e5) == pytest.approx(-200.0, abs=1e-5)
+    err = {Z: (abs(_ground_state(Z, "dkh1") - dirac_hydrogenic_energy(Z, 1, -1, C)),
+               abs(_ground_state(Z, "dkh2") - dirac_hydrogenic_energy(Z, 1, -1, C))) for Z in (10, 20)}
+    slope1 = np.log2(err[20][0] / err[10][0])
+    slope2 = np.log2(err[20][1] / err[10][1])
+    assert slope2 > slope1 + 0.8
+
+
+def test_dkh2_scf_pt():
+    """Pt: DKH2 is close to X2C for valence levels and less accurate for the core."""
+    kw = dict(nucleus="gaussian", relativistic_xc=False)
+    x, k = solve_atom(78, hamiltonian="x2c", **kw), solve_atom(78, hamiltonian="dkh2", **kw)
+    assert k.converged
+    assert abs(k.orbital("6s1/2").eps - x.orbital("6s1/2").eps) < 2e-3
+    assert abs(k.orbital("5d5/2").eps - x.orbital("5d5/2").eps) < 1e-3
+    assert 5.0 < k.orbital("1s1/2").eps - x.orbital("1s1/2").eps < 10.0

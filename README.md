@@ -8,6 +8,7 @@ exchange**, built to compare relativistic Hamiltonians on equal footing:
 | `dirac` | four-component Dirac equation |
 | `zora` | zeroth-order regular approximation, with scaled-ZORA eigenvalues |
 | `x2c` | exact two-component, decoupled for the bare nucleus (one-electron X2C) |
+| `dkh2`, `dkh1` | Douglas–Kroll–Hess to second / first order in the nuclear potential |
 | `schroedinger` | nonrelativistic |
 
 Two independent solvers are included and are tested against each other:
@@ -15,7 +16,7 @@ Two independent solvers are included and are tested against each other:
 - **`shooting`** — radial ODE integration on a logarithmic grid (Adams–Moulton 4,
   node counting). Fast, and the reference for everything else. Dirac, ZORA, Schrödinger.
 - **`bspline`** — B-spline basis with kinetic balance and dense matrices. Gives all states of
-  a symmetry at once and is the basis for matrix-defined methods (X2C today).
+  a symmetry at once and is the basis for the matrix-defined methods (X2C, DKH).
 
 Nuclear models: point, Gaussian, Fermi, uniform sphere (Visscher–Dyall parameters).
 Functional: Slater X-α exchange, optional VWN correlation, optional MacDonald–Vosko
@@ -32,6 +33,7 @@ print(a.table())
 solve_atom(78, nucleus="gaussian")                   # finite nucleus
 solve_atom(78, hamiltonian="zora")                   # ZORA + scaled ZORA
 solve_atom(78, hamiltonian="x2c", nucleus="gaussian")
+solve_atom(78, hamiltonian="dkh2", nucleus="gaussian")
 solve_atom(78, hamiltonian="schroedinger")
 solve_atom(78, method="bspline", nucleus="gaussian") # matrix solver instead of shooting
 solve_atom(78, config="[Xe] 4f14 5d8")               # ions, any configuration
@@ -67,6 +69,7 @@ python examples/platinum.py
 | NIST SRD 141 LDA/RLDA (He, Ne, Pt), both solvers | within NIST's stated 1 µHa |
 | Pt RLDA total energy, shooting (Richardson) vs B-spline | −18399.2158008 Ha both; they differ by 4 nHa |
 | X2C vs Dirac matrix, one electron, Gaussian nucleus | 3e-12 Ha |
+| DKH2, one-electron ion Z = 20 | −201.072540 Ha, the published value to all six decimals |
 | All elements Z = 1–92 converge | every Hamiltonian and solver |
 
 Details and the remaining gaps are in [NOTES.md](NOTES.md).
@@ -77,7 +80,8 @@ Details and the remaining gaps are in [NOTES.md](NOTES.md).
 dirac_slater/
   scf.py        solve_atom, SCF driver (solver-independent), AtomResult
   shooting.py   log mesh, ODE kernel, Schroedinger/Dirac/ZORA shooting solver
-  bspline.py    spline mesh, matrices, Schroedinger/Dirac/ZORA/X2C matrix solver
+  bspline.py    spline mesh, matrices, Schroedinger/Dirac/ZORA/X2C/DKH matrix solver
+  linalg.py     Jacobi eigensolver for strongly graded matrices
   nucleus.py    point, Gaussian, Fermi, uniform nuclei
   xc.py         Slater exchange, VWN, MacDonald-Vosko
   config.py     configurations and orbital bookkeeping

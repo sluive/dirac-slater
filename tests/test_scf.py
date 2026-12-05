@@ -75,8 +75,8 @@ def test_frozen_v01_all_elements(ham):
 @pytest.mark.parametrize("kw", [
     dict(hamiltonian="zora"), dict(hamiltonian="dirac", nucleus="gaussian"),
     dict(hamiltonian="dirac", nucleus="gaussian", method="bspline"),
-    dict(hamiltonian="x2c", nucleus="gaussian"),
-], ids=["zora", "dirac-gaussian", "bspline-dirac", "x2c"])
+    dict(hamiltonian="x2c", nucleus="gaussian"), dict(hamiltonian="dkh2", nucleus="gaussian"),
+], ids=["zora", "dirac-gaussian", "bspline-dirac", "x2c", "dkh2"])
 def test_all_elements_converge(kw):
     for Z in range(1, 93):
         assert solve_atom(Z, **kw).converged, Z

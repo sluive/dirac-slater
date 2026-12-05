@@ -10,7 +10,8 @@ from .constants import C_LIGHT
 from .nucleus import make_nucleus
 from .shooting import EigenError, ShootingBackend
 
-HAMILTONIANS = ("schroedinger", "dirac", "zora", "x2c")
+HAMILTONIANS = ("schroedinger", "dirac", "zora", "x2c", "dkh1", "dkh2")
+DECOUPLED = ("x2c", "dkh1", "dkh2")   # matrix-defined; need the B-spline solver
 
 
 def thomas_fermi_screening(Z, r):
@@ -88,9 +89,10 @@ def solve_atom(Z, config=None, hamiltonian="dirac", method=None, nucleus="point"
                mix=0.3, diis=8, verbose=False):
     """Self-consistent Kohn-Sham calculation for a spherical atom or ion.
 
-    hamiltonian     : 'dirac' (4-component), 'zora', 'x2c' (one-electron X2C) or 'schroedinger'.
+    hamiltonian     : 'dirac' (4-component), 'zora', 'x2c' (one-electron X2C), 'dkh2' / 'dkh1'
+                      (Douglas-Kroll-Hess, nuclear potential only) or 'schroedinger'.
     method          : 'shooting' (log-grid ODE solver) or 'bspline' (matrix solver).
-                      Default: shooting, except for x2c, which needs the matrix solver.
+                      Default: shooting; x2c and dkh need the matrix solver.
     nucleus         : 'point', 'gaussian', 'fermi', 'uniform', or a nucleus object.
     config          : e.g. '[Xe] 4f14 5d9 6s1' or {(n, l): occ}; default = neutral ground state.
     alpha           : Slater X-alpha parameter (2/3 = Dirac/LDA exchange).
@@ -104,7 +106,7 @@ def solve_atom(Z, config=None, hamiltonian="dirac", method=None, nucleus="point"
     if hamiltonian not in HAMILTONIANS:
         raise ValueError(f"hamiltonian must be one of {HAMILTONIANS}")
     if method is None:
-        method = "bspline" if hamiltonian == "x2c" else "shooting"
+        method = "bspline" if hamiltonian in DECOUPLED else "shooting"
     nuc = make_nucleus(Z, nucleus)
     backend = _make_backend(method, nuc, hamiltonian, c, mesh)
     r = backend.r
@@ -164,7 +166,7 @@ def solve_atom(Z, config=None, hamiltonian="dirac", method=None, nucleus="point"
         e_xc = integ(u * exc)
         e_tot = e_one + e_h + e_xc
         energies = {"Etot": e_tot}
-        if hamiltonian == "x2c":   # no separate kinetic term in the decoupled Hamiltonian
+        if hamiltonian in DECOUPLED:   # no separate kinetic term in the decoupled Hamiltonian
             energies["Eone"] = e_one
         else:
             energies.update(Ekin=e_one - e_nuc, Eenuc=e_nuc)

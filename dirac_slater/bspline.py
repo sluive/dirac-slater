@@ -14,6 +14,9 @@ the radial equations become generalised symmetric eigenvalue problems:
     ZORA          (T[2c^2/(2c^2 - V)] + V) c = eps S c       (T with a weight function)
     X2C           exact decoupling of the Dirac matrix for the bare nucleus; the electronic
                   potential is added untransformed (one-electron X2C).
+    DKH1, DKH2    Douglas-Kroll-Hess decoupling to first / second order in the nuclear
+                  potential, evaluated in the eigenbasis of p^2 (Hess); the electronic
+                  potential is added untransformed.
 
 Every diagonalisation gives all states of one symmetry at once.
 
@@ -28,9 +31,11 @@ from scipy.interpolate import BSpline
 from scipy.linalg import cholesky, eigh, lu_factor, lu_solve
 
 from .config import l_of_kappa
+from .linalg import eigh_graded
 from .shooting import EigenError, dirac_hydrogenic_energy, zora_hydrogenic_energy
 
-HAMILTONIANS = ("schroedinger", "dirac", "zora", "x2c")
+HAMILTONIANS = ("schroedinger", "dirac", "zora", "x2c", "dkh1", "dkh2")
+DECOUPLED = ("x2c", "dkh1", "dkh2")   # two-component Hamiltonians built once per symmetry
 
 
 def lowest_states(H, M, sigma, nstates, chol=None):
@@ -186,6 +191,11 @@ class BSplineBackend:
             blk["cholS"] = cholesky(blk["S"], lower=True)
         if ham == "x2c":
             blk["h"] = self._x2c(blk, self.vnuc)
+        elif ham in ("dkh1", "dkh2"):
+            blk["h"] = self._dkh(blk, self.vnuc, order=int(ham[-1]))
+            # DKH levels can lie below the Dirac ones, so take the shift from the
+            # decoupled Hamiltonian itself.
+            blk["sigma"] = 1.2 * min(eigh(blk["h"], blk["S"], eigvals_only=True)[0], e0) - 0.5
         self._blocks[key] = blk
         return blk
 
@@ -218,6 +228,43 @@ class BSplineBackend:
         h = R.T @ h @ R
         return 0.5 * (h + h.T)
 
+    def _dkh(self, blk, V, order):
+        """Douglas-Kroll-Hess Hamiltonian of order 1 or 2 (in the pi basis, metric S).
+
+        In the eigenbasis of p^2 = 2T, with E = c sqrt(p^2 + c^2), A = sqrt((E + c^2)/2E),
+        K = c/(E + c^2), and R = K sigma.p:
+
+            h1 = E - c^2 + A (V + R V R) A
+            h2 = h1 - 1/2 (w o + o w),   o = A [R, V] A,   w_kl = o_kl / (E_k + E_l)
+
+        Products with sigma.p reduce to the matrix W = <D pi|V|D pi> ("pVp") and factors p^2.
+        """
+        c2 = self.c**2
+        S = blk["S"]
+        t, C = eigh_graded(blk["T"], S, blk["cholS"])  # C^T S C = 1, C^T T C = diag(p^2/2)
+        p2 = 2.0 * t
+        root = np.sqrt(1.0 + p2 / c2)
+        E = c2 * root
+        A = np.sqrt((E + c2) / (2.0 * E))
+        K = self.c / (E + c2)
+        Vp = C.T @ self._mat(blk["B"], V) @ C
+        Wp = C.T @ self._mat(blk["D"], V) @ C
+        col, row = (lambda d: d[:, None]), (lambda d: d[None, :])
+        h = np.diag(p2 / (1.0 + root)) + col(A) * (Vp + col(K) * Wp * row(K)) * row(A)
+        if order >= 2:
+            den = col(E) + row(E)
+            Vt, Wt = Vp / den, Wp / den
+            A2 = A * A
+            KWt = col(K) * Wt
+            WK = Wp * row(K)
+            m = (KWt @ (col(A2 * K) * Vp) - KWt @ (col(A2 / p2) * WK)
+                 - Vt @ (col(A2 * K * K * p2) * Vp) + Vt @ (col(A2 * K) * WK))
+            m = col(A) * m * row(A)                   # = w o;  o w is its transpose
+            h -= 0.5 * (m + m.T)
+        SC = S @ C
+        h = SC @ h @ SC.T
+        return 0.5 * (h + h.T)
+
     # ---------------------------------------------------------------- eigenstates
 
     def eigenstates(self, V_total, v_el, key, nstates):
@@ -236,7 +283,7 @@ class BSplineBackend:
             return eps, B @ C[:n], blk["D"] @ C[n:] / (2.0 * c), None
         if ham == "schroedinger":
             H = blk["T"] + self._mat(B, V_total)
-        elif ham == "x2c":
+        elif ham in DECOUPLED:
             H = blk["h"] + self._mat(B, v_el)
         else:   # zora
             kfac = 2.0 * c * c / (2.0 * c * c - V_total)
