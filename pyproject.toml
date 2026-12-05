@@ -1,7 +1,7 @@
 [project]
 name = "dirac-slater"
-version = "0.1.0"
-description = "Atomic Dirac-Slater / LDA solver on a radial grid"
+version = "0.2.0"
+description = "Atomic Kohn-Sham solver with Slater exchange: Dirac, ZORA, X2C and Schroedinger"
 requires-python = ">=3.10"
 dependencies = ["numpy", "scipy>=1.12"]
 
@@ -12,3 +12,5 @@ test = ["pytest"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = ["slow: sweeps over all elements (run with -m slow)"]
+addopts = "-m 'not slow'"

@@ -1,24 +1,34 @@
-"""Pt atom: nonrelativistic LDA vs. Dirac-Slater (RLDA) — relativistic effects at a glance."""
-import time
+"""Pt atom: the same calculation with five Hamiltonians, on one Gaussian nucleus.
 
-from dirac_slater.atom import solve_atom
+Shows the relativistic effects (6s contraction, 5d spin-orbit splitting) and how well
+ZORA, scaled ZORA and one-electron X2C reproduce the four-component Dirac result.
+"""
+from dirac_slater import solve_atom
 
-t = time.time()
-nr = solve_atom(78, relativistic=False)
-rel = solve_atom(78, relativistic=True)
-print(f"SCF time: {time.time() - t:.1f} s\n")
+# No relativistic exchange correction here, so that all columns use the same functional.
+kw = dict(nucleus="gaussian", method="bspline", relativistic_xc=False)
+dirac = solve_atom(78, hamiltonian="dirac", **kw)
+x2c = solve_atom(78, hamiltonian="x2c", **kw)
+zora = solve_atom(78, hamiltonian="zora", **kw)
+nonrel = solve_atom(78, hamiltonian="schroedinger", **kw)
+nr = {o.label: o.eps for o in nonrel.orbitals}
 
-print("Nonrelativistic LDA")
-print(nr.table(), "\n")
-print("Dirac-Slater (RLDA)")
-print(rel.table(), "\n")
+print("Pt [Xe] 4f14 5d9 6s1, LDA, Gaussian nucleus. Orbital energies in Hartree.\n")
+print(f"{'':8}{'Dirac':>14}{'nonrel - D':>13}{'X2C-1e - D':>13}{'ZORA - D':>13}{'sc.ZORA - D':>13}")
+for d, x, z in zip(dirac.orbitals, x2c.orbitals, zora.orbitals):
+    shell = d.label[:2]
+    print(f"{d.label:8}{d.eps:14.6f}{nr[shell] - d.eps:+13.6f}{x.eps - d.eps:+13.6f}"
+          f"{z.eps - d.eps:+13.6f}{z.eps_scaled - d.eps:+13.6f}")
 
-nr_eps = {o.label: o.eps for o in nr.orbitals}
-print("Relativistic shifts of valence levels (Ha):")
-for o in rel.orbitals:
-    base = o.label.split("1/2")[0].split("3/2")[0].split("5/2")[0].split("7/2")[0]
-    if o.n >= 5:
-        print(f"  {o.label:>6}: {o.eps:10.5f}  (nonrel {base}: {nr_eps[base]:10.5f}, "
-              f"shift {o.eps - nr_eps[base]:+.5f})")
-print(f"\nTotal-energy change from relativity: "
-      f"{rel.energies['Etot'] - nr.energies['Etot']:.3f} Ha")
+print("\nTotal energies (Ha):")
+print(f"  Dirac        {dirac.energies['Etot']:18.6f}")
+print(f"  X2C-1e       {x2c.energies['Etot']:18.6f}")
+print(f"  ZORA         {zora.energies['Etot']:18.6f}   scaled: {zora.energies['Etot_scaled']:.6f}")
+print(f"  nonrel.      {nonrel.energies['Etot']:18.6f}")
+
+point = solve_atom(78)
+gauss = solve_atom(78, nucleus="gaussian")
+print("\nFinite nucleus (Gaussian - point), Dirac:")
+print(f"  Etot  {gauss.energies['Etot'] - point.energies['Etot']:+.4f} Ha")
+for lab in ("1s1/2", "2p1/2", "6s1/2", "5d5/2"):
+    print(f"  {lab:6} {gauss.orbital(lab).eps - point.orbital(lab).eps:+.6f} Ha")

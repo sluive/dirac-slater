@@ -1,37 +1,85 @@
 # dirac-slater
 
-A small, self-contained atomic DFT code: the radial **Dirac** (or Schrödinger)
-equation solved self-consistently with **Slater/Dirac exchange** (X-alpha),
-optional VWN correlation and the MacDonald–Vosko relativistic exchange
-correction. Plain NumPy/SciPy; uses numba automatically if installed.
+A small, self-contained Kohn–Sham code for spherical atoms and ions with **Slater (Dirac)
+exchange**, built to compare relativistic Hamiltonians on equal footing:
 
-## Status (v0.1)
+| Hamiltonian | What it is |
+|---|---|
+| `dirac` | four-component Dirac equation |
+| `zora` | zeroth-order regular approximation, with scaled-ZORA eigenvalues |
+| `x2c` | exact two-component, decoupled for the bare nucleus (one-electron X2C) |
+| `schroedinger` | nonrelativistic |
 
-- Radial Dirac and Schrödinger solvers on a logarithmic grid (implicit
-  Adams–Moulton 4, outward/inward shooting, node counting + Wronskian
-  eigenvalue correction).
-- Spherical SCF with Pulay (DIIS) mixing on r·V.
-- Reproduces the NIST SRD 141 LDA and RLDA reference data
-  (He, Ne, Pt) to ~1 µHa in total energy and eigenvalues. Pt RLDA SCF ≈ 6 s.
+Two independent solvers are included and are tested against each other:
+
+- **`shooting`** — radial ODE integration on a logarithmic grid (Adams–Moulton 4,
+  node counting). Fast, and the reference for everything else. Dirac, ZORA, Schrödinger.
+- **`bspline`** — B-spline basis with kinetic balance and dense matrices. Gives all states of
+  a symmetry at once and is the basis for matrix-defined methods (X2C today).
+
+Nuclear models: point, Gaussian, Fermi, uniform sphere (Visscher–Dyall parameters).
+Functional: Slater X-α exchange, optional VWN correlation, optional MacDonald–Vosko
+relativistic exchange correction, optional Latter tail.
 
 ## Usage
 
 ```python
-from dirac_slater.atom import solve_atom
-a = solve_atom(78)                      # Dirac + LDA (VWN), ground config [Xe] 4f14 5d9 6s1
+from dirac_slater import solve_atom
+
+a = solve_atom(78)                                   # Pt, Dirac, point nucleus, LDA
 print(a.table())
-solve_atom(78, relativistic=False)      # nonrelativistic LDA
+
+solve_atom(78, nucleus="gaussian")                   # finite nucleus
+solve_atom(78, hamiltonian="zora")                   # ZORA + scaled ZORA
+solve_atom(78, hamiltonian="x2c", nucleus="gaussian")
+solve_atom(78, hamiltonian="schroedinger")
+solve_atom(78, method="bspline", nucleus="gaussian") # matrix solver instead of shooting
+solve_atom(78, config="[Xe] 4f14 5d8")               # ions, any configuration
 solve_atom(78, alpha=0.7, correlation=False, relativistic_xc=False, latter=True)  # classic X-alpha
-solve_atom(78, config="[Xe] 4f14 5d10") # any configuration, fractional occupations allowed
+
+a.orbital("6s1/2").eps        # one orbital
+a.expect("5d5/2", -3)         # <r^-3>
+a.save("pt.npz")              # mesh, density, potentials, orbitals
 ```
+
+Requires NumPy and SciPy. With numba installed the shooting solver is about 20× faster
+(Pt: 0.3 s instead of 6 s); results are identical.
 
 ```powershell
 python -m pytest
+```
+
+```powershell
+python -m pytest -m slow
+```
+
+```powershell
 python examples/platinum.py
 ```
 
-## Roadmap
+## Accuracy
 
-1. ✅ Atomic radial Dirac–Slater solver, validated against NIST
-2. Pauli, ZORA and DKH2 radial modes on the same grid, for direct comparison
-3. Finite-nucleus model; atomic densities/potentials as building blocks for amfX2C or frozen cores
+| Check | Result |
+|---|---|
+| Exact hydrogen-like energies (Dirac, ZORA, Schrödinger; Z = 1, 26, 78), shooting | relative error ≤ 5e-9 |
+| Scaled ZORA = Dirac for one-electron ions | to the same accuracy |
+| Same, B-spline solver | ≤ 1e-8·Z Ha |
+| NIST SRD 141 LDA/RLDA (He, Ne, Pt), both solvers | within NIST's stated 1 µHa |
+| Pt RLDA total energy, shooting (Richardson) vs B-spline | −18399.2158008 Ha both; they differ by 4 nHa |
+| X2C vs Dirac matrix, one electron, Gaussian nucleus | 3e-12 Ha |
+| All elements Z = 1–92 converge | every Hamiltonian and solver |
+
+Details and the remaining gaps are in [NOTES.md](NOTES.md).
+
+## Layout
+
+```
+dirac_slater/
+  scf.py        solve_atom, SCF driver (solver-independent), AtomResult
+  shooting.py   log mesh, ODE kernel, Schroedinger/Dirac/ZORA shooting solver
+  bspline.py    spline mesh, matrices, Schroedinger/Dirac/ZORA/X2C matrix solver
+  nucleus.py    point, Gaussian, Fermi, uniform nuclei
+  xc.py         Slater exchange, VWN, MacDonald-Vosko
+  config.py     configurations and orbital bookkeeping
+tests/          exact results, NIST, cross-checks, frozen v0.1 data
+```

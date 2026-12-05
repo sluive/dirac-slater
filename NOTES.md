@@ -3,53 +3,82 @@
 Context for anyone (human or model) reviewing or continuing this project.
 
 ## Goal
-A small, self-written DFT-style program as an alternative to and learning tool next to
-ORCA/ADF, separate from the Qvis project. The author works on Pt complexes and ¹⁹⁵Pt NMR,
-so relativity (Dirac equation) is the focus.
+A small, self-written DFT-style program as a learning tool next to ORCA/ADF, separate from
+the Qvis project. The author works on Pt complexes and ¹⁹⁵Pt NMR, so relativity is the focus.
+Scope is **atoms** (spherical); a molecular four-component code is out of scope. For real
+¹⁹⁵Pt NMR work, ADF (SO-ZORA) or ReSpect (4c DKS with GIAOs) remain the tools.
 
-## Decisions so far
-1. **Scope:** start with an **atomic** (spherical) solver: the radial Dirac equation with Slater
-   (Dirac, α = 2/3) exchange. A molecular 4-component code is out of scope for now. It would need
-   spinor basis sets and kinetic balance, a much larger project.
-2. **Why not molecules yet:** for real ¹⁹⁵Pt NMR work, ADF (SO-ZORA) or ReSpect (4c DKS with
-   GIAOs) remain the tools. This code is for understanding the methods and for building blocks.
-3. **Speed-ups discussed** (relevant once going beyond atoms):
-   - Slater exchange is local, so there are no exchange integrals, only Coulomb.
-   - Atomic mean-field X2C (amfX2C/eamfX2C) and AMFI spin–orbit: atomic 4c runs feed a cheap
-     molecular 2c/1c Hamiltonian.
-   - Frozen relativistic core / relativistic ECPs built from atomic Dirac calculations.
-   - Perturbative routes: Pauli (fails for heavy-atom cores), DPT, ZORA, DKH2, X2C (exact decoupling).
-4. **Other newer approaches noted** (not pursued yet): ML potentials (UMA/OMol25, MACE, AIMNet2)
-   for geometries and conformers; ML functionals (Skala, DM21, via PySCF); g-xTB; GPU DFT
-   (GPU4PySCF). None replaces relativistic NMR shielding calculations.
+## History
+- **v0.1** (tag `v0.1`): shooting solver for Dirac and Schrödinger, point nucleus,
+  validated against NIST SRD 141. Written with Opus 5.5.
+- **Review** ([REVIEW.md](REVIEW.md)): code check plus verification of a research review
+  (https://claude.ai/artifact/MFVXWVTAoH4KC1fgTndt5N). Found and fixed an SCF bug that made
+  29 of 92 elements fail.
+- **v0.2** (this version): rewrite with Fable 5.2, following the review's plan.
 
-## Current state (v0.1, commit 60693b7)
-- `dirac_slater/radial.py`: radial Dirac and Schrödinger solvers. Log grid in x = ln r, implicit
-  Adams–Moulton 4 on the linear 2×2 system, outward integration to the turning point, inward
-  integration from the asymptotic tail, node counting with bisection, and a Wronskian-based
-  eigenvalue correction. Point nucleus.
-- `dirac_slater/atom.py`: spherical SCF with Pulay/DIIS mixing on r·V, Thomas–Fermi start,
-  configuration parser, statistical (2j+1) or jj occupation of j = l ± 1/2.
-- `dirac_slater/xc.py`: Slater X-α, VWN5 correlation, MacDonald–Vosko relativistic exchange.
-- `dirac_slater/grid.py`: radial grid, Simpson integration, Hartree potential.
-- Optional numba; it runs in plain Python too. Pt RLDA SCF takes about 6 s.
+## What v0.2 contains
+- `scf.py`: one SCF driver for every Hamiltonian and solver. Pulay/DIIS on r·V,
+  Thomas–Fermi start with Coulomb tail, fallback to a damped linear step when a mixing step
+  unbinds a shell.
+- `shooting.py`: Schrödinger, Dirac and ZORA as one first-order 2×2 system on a log mesh.
+  ZORA is the Dirac system with the energy dropped from the small-component equation, so it
+  is a one-line change; scaled ZORA follows from the auxiliary function Q. Point and
+  finite-nucleus series starts. One kernel source for numba and pure Python.
+- `bspline.py`: B-splines (order 10) on exponential knots, Gauss–Legendre quadrature,
+  restricted kinetic balance for the small component. Schrödinger, Dirac (4c matrix), ZORA
+  and one-electron X2C. Bound states by shift-and-invert.
+- `nucleus.py`: point, Gaussian, Fermi, uniform sphere; Visscher–Dyall sizes.
+- `xc.py`: unchanged from v0.1 (Slater X-α, VWN5, MacDonald–Vosko).
 
-## Validation (`tests/test_reference.py`, 23 tests passing)
-- Exact Dirac hydrogen-like energies (Z = 1, 26, 78): relative error ≤ 4e-10.
-- NIST SRD 141 (Kotochigova et al.; point nucleus, VWN, c = 137.0359895, MacDonald–Vosko,
-  statistical j-occupation): He and Ne LDA/RLDA match every printed digit. Pt RLDA:
-  Etot −18399.215802 Ha (NIST −18399.215801), all 22 eigenvalues within about 1 µHa.
-- Doubling the grid changes Pt Etot by 1.5 µHa.
+## Decisions made in the rewrite, and why
+1. **Restricted kinetic balance (RKB), not dual kinetic balance.** The review recommended
+   DKB. RKB gives the bound electron states without spurious solutions as well, it is what
+   molecular 4c codes use, and X2C is defined directly in terms of its matrices (S, T, V, W).
+   DKB matters when sums over negative-energy states are needed (QED); not the case here.
+2. **Shift-and-invert instead of LAPACK's partial-spectrum drivers.** With knots from 1e-10
+   to 100 bohr the matrices are strongly graded. `eigh(..., subset_by_index=...)` returned
+   errors of 1e-2 Ha; shift-and-invert gives full relative accuracy for the bound states.
+3. **κ-dependent boundary condition at a point nucleus.** W = ⟨Dπ|V|Dπ⟩ is finite only if
+   Dπ = O(r). The spline linear in r is kept for κ = −1 (D r = 0) and removed otherwise.
+   Removing it for κ = −1 as well gives a wrong s-state energy that does **not** converge with
+   the mesh (a fixed error of order Z⁴/c², the size of the Darwin term).
+4. **SCF stopping rule tightened** to |r·ΔV| < tol·√Z (was 10× looser), since eigenvalues
+   were only converged to ~1e-7 Ha.
+5. **Default MacDonald–Vosko correction only for `dirac`** (the NIST convention). For
+   comparisons between Hamiltonians, pass `relativistic_xc=False` to all of them.
+
+## Validation (88 tests; 6 of them slow sweeps)
+- Exact one-electron energies: Dirac, ZORA (closed form 2c²E_D/(2c²+E_D)), scaled ZORA = Dirac,
+  Schrödinger; both solvers.
+- NIST SRD 141 (He, Ne, Pt; LDA and RLDA) within its stated 1 µHa, both solvers.
+- Grid convergence order 4 is asserted; Richardson-extrapolated Pt agrees with NIST to < 1 µHa.
+- Shooting vs B-spline: H-like Pt with Gaussian nucleus to 2e-8 Ha; full Pt SCF total energies
+  to < 1e-7 Ha (observed: 4e-9).
+- X2C reproduces the 4c matrix spectrum for one electron (3e-12 Ha, Gaussian nucleus).
+- Frozen v0.1 results for all 92 elements (`tests/data/v01_frozen.json`) are reproduced on
+  the v0.1 mesh to 5e-11 Ha.
+- Finite nucleus, Pt, Gaussian − point: Etot +3.78 Ha, 1s +1.51 Ha, 6s +1.8e-4 Ha. The
+  Dirac–Fock values quoted in the research review (Visscher & Dyall 1997: +3.83, +1.55,
+  +2.0e-4) are of the same size; they were **not** re-checked against the original tables.
+- All elements Z = 1–92 converge for every Hamiltonian/solver combination tested.
+
+## Known limits
+- Point nucleus in the matrix solver: p₁/₂ levels converge slowly with the first knot
+  (error ~2e-9 Ha for H-like Pt at 1e-10 bohr). Finite nuclei have no such issue and are the
+  intended use of the matrix solver.
+- X2C is one-electron X2C: the electronic potential is not picture-change transformed, and
+  the density is the untransformed two-component one. Spin–orbit splittings come out too
+  large (Pt 5d: +17%). Correcting this is what amfX2C does.
+- The uniform-sphere nucleus has a kink at its radius; grid convergence is slower for it.
+- Anions that LDA does not bind (e.g. Pt⁻) raise `EigenError` with an explanation.
+- The matrix solver uses dense algebra and ignores the band structure: Pt takes 2–7 s versus
+  0.3 s for shooting.
+- Only LDA. No libxc yet.
 
 ## Roadmap
-1. ✅ Atomic Dirac–Slater solver, validated
-2. Pauli, ZORA and DKH2 radial modes on the same grid, for side-by-side comparison
-3. Finite-nucleus model; atomic densities and potentials as input for amfX2C or frozen cores
-
-## Planned review process (author's plan)
-1. Research review with Opus 5.5: current progress in CS, maths, physics, physical chemistry and
-   computational chemistry, and the best way to write such a solver (numerics, algorithms,
-   architecture).
-2. Re-check the existing code with Fable and decide whether a rewrite should be done with Fable
-   or with Opus.
-3. Any rewrite must still pass `tests/test_reference.py`.
+1. ✅ Atomic Dirac–Slater solver, validated (v0.1)
+2. ✅ Finite nucleus; ZORA and scaled ZORA; matrix solver; one-electron X2C (v0.2)
+3. DKH2 in the matrix solver; model-potential ZORA
+4. Two-electron picture-change correction for X2C (atomic mean field), then export of
+   atomic quantities for amfX2C-type schemes
+5. libxc (GGA); Dirac–Fock exchange, to use Visscher–Dyall and GRASP numbers as direct tests
