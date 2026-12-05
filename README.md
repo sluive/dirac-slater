@@ -69,7 +69,7 @@ python examples/platinum.py
 | NIST SRD 141 LDA/RLDA (He, Ne, Pt), both solvers | within NIST's stated 1 µHa |
 | Pt RLDA total energy, shooting (Richardson) vs B-spline | −18399.2158008 Ha both; they differ by 4 nHa |
 | X2C vs Dirac matrix, one electron, Gaussian nucleus | 3e-12 Ha |
-| DKH2, one-electron ion Z = 20 | −201.072540 Ha, the published value to all six decimals |
+| DKH2, one-electron ion Z = 20 | −201.072540 Ha, equal to the published value as quoted from memory (see NOTES.md) |
 | All elements Z = 1–92 converge | every Hamiltonian and solver |
 
 Details and the remaining gaps are in [NOTES.md](NOTES.md).
